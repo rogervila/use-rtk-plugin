@@ -1,6 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "use-rtk-plugin",
+  "version": "1.0.0",
   "description": "RTK command routing for Claude Code.",
   "owner": {
     "name": "Roger Vilà",
@@ -9,6 +10,7 @@
   "plugins": [
     {
       "name": "use-rtk",
+      "version": "1.0.0",
       "description": "Require RTK for Claude Code shell commands when RTK is available.",
       "source": "./",
       "category": "productivity"
