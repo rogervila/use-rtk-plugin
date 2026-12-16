@@ -40,10 +40,25 @@ BASH_TOKENS = re.compile(
     r"""(?P<space>[ \t]+)
     |(?P<redirect>&>>?|[0-9]*(?:>>|>\||>&|<&|<>|>|<))
     |(?P<separator>\|\||\|&|&&|[;|&\n])
-    |(?P<word>(?:[^\s\x00'"\\`$\#;&|<>()]|'[^'\x00]*'|"(?:[^"\\`$\x00]|\\[^\x00])*"|\\[^\n\x00])+)
+    |(?P<word>(?:[^\s\x00'"\\`$\#;&|<>()]|'[^'\x00]*'|"(?:[^"\\`$\x00]|\\[^\x00]|\$(?![A-Za-z0-9_{(\[@*\#?$!-]))*"|\\[^\n\x00])+)
     """,
     re.VERBOSE,
 )
+# A double-quoted `$` is accepted only when Bash keeps it literal (`"\.env$"`, `"[$]"`):
+# it must not start a parameter, command, or arithmetic expansion.
+
+SHELL_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=")
+# Variables that change which program runs, how the shell parses, or how RTK behaves.
+UNSAFE_ASSIGNMENT = re.compile(
+    r"PATH|IFS|ENV|BASH_ENV|CDPATH|GLOBIGNORE|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND"
+    r"|BASH_FUNC_.*|LD_.*|DYLD_.*|RTK_.*"
+)
+
+
+def literal_assignment(word):
+    """Accept `NAME=literal` words; the word token already excludes expansions."""
+    match = SHELL_ASSIGNMENT.match(word)
+    return bool(match) and not UNSAFE_ASSIGNMENT.fullmatch(match.group(1))
 POWERSHELL_TOKENS = re.compile(
     r"""(?P<space>[ \t]+)
     |(?P<redirect>[1-6*]?>&|[1-6*]?>>?)
@@ -60,12 +75,18 @@ def uses_rtk(command, tokens):
     A `cd` stage with literal arguments and no redirection is also accepted, because
     `rtk rewrite` keeps it in front of the wrapped command (`cd dir && rtk ls`) and
     the builtin runs no other program.
+
+    Literal variable assignments are accepted as command prefixes
+    (`XDEBUG_MODE=off rtk phpunit`), as stages of their own, and as `export`
+    arguments (`export XDEBUG_MODE=off; rtk phpunit`), except for the variables in
+    `UNSAFE_ASSIGNMENT`. They run no other program either.
     """
     offset = 0
     needs_command = True
+    stage_used = False
     needs_target = False
     saw_rtk = False
-    in_cd = False
+    stage = None
 
     while offset < len(command):
         match = tokens.match(command, offset)
@@ -81,24 +102,29 @@ def uses_rtk(command, tokens):
                 return False
             needs_target = False
         elif kind == "separator":
-            if needs_command and not value.endswith("\n"):
+            if not stage_used and not value.endswith("\n"):
                 return False
             needs_command = True
-            in_cd = False
+            stage_used = False
+            stage = None
         elif needs_command:
             if kind != "word":
                 return False
+            stage_used = True
+            if literal_assignment(value):
+                continue
             if value == "rtk":
                 saw_rtk = True
-            elif value == "cd":
-                in_cd = True
-            else:
+            elif value not in ("cd", "export"):
                 return False
+            stage = value
             needs_command = False
         elif kind == "redirect":
-            if in_cd:
+            if stage != "rtk":
                 return False
             needs_target = True
+        elif stage == "export" and not literal_assignment(value):
+            return False
 
     return saw_rtk and not needs_target
 

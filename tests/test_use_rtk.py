@@ -87,7 +87,18 @@ class HookTests(unittest.TestCase):
             "rtk bypass printf `printf hello`",
             "rtk bypass cat <(printf hello)",
             "rtk bypass cat <<EOF\nhello\nEOF",
-            "NAME=value rtk ls",
+            "PATH=/tmp rtk ls",
+            "LD_PRELOAD=/tmp/x.so rtk ls",
+            "export RTK_DISABLED=1; rtk ls",
+            "NAME=$(printf value) rtk ls",
+            "NAME=\"$HOME\" rtk ls",
+            "export NAME=value rtk ls",
+            "export NAME=value > out; rtk ls",
+            "NAME=value",
+            "rtk bypass grep \"$HOME\" file",
+            "rtk bypass grep \"\\\\$HOME\" file",
+            "rtk bypass grep \"${HOME}\" file",
+            "rtk bypass grep \"$[1+1]\" file",
             "rtk\\\n-other ls",
             "rtk-other ls",
         ):
@@ -114,6 +125,21 @@ class HookTests(unittest.TestCase):
             "cd /tmp && rtk ls -la",
             "cd 'dir with space' && rtk git status",
             "cd sub; rtk git log --oneline -3",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(use_rtk.handle(shell_call(command)), {})
+        self.run.assert_not_called()
+
+    def test_literal_assignments_and_dollar_signs_are_accepted(self):
+        for command in (
+            "XDEBUG_MODE=off rtk phpunit",
+            "export XDEBUG_MODE='off'; rtk phpunit",
+            "export A=1 B=\"two words\" && rtk ls",
+            "A=1; rtk ls",
+            "cd /tmp && XDEBUG_MODE=off rtk phpunit",
+            "rtk git status --short | rtk grep -v -e \"^[MADR] \" ; rtk grep -e \"\\.env$\" file",
+            "rtk bypass grep -n -E \"[$](email|user) *=\" file",
+            "rtk bypass grep \"\\$HOME\" file",
         ):
             with self.subTest(command=command):
                 self.assertEqual(use_rtk.handle(shell_call(command)), {})
